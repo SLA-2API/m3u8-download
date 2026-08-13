@@ -6,6 +6,9 @@ __pycache__/
 # 虚拟环境
 m3u8download/
 
+# 前端
+node_modules/
+
 # macOS
 .DS_Store
 

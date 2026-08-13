@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>M3U8 在线下载器</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="card">
+  <h1>📥 M3U8 在线下载器</h1>
+  <p class="sub">浏览器内解析 · 并发下载 · AES-128 解密 · 无需安装任何软件</p>
+
+  <section>
+    <label for="url">M3U8 链接</label>
+    <input id="url" type="text" placeholder="https://example.com/video.m3u8" autocomplete="off">
+  </section>
+
+  <details id="headerBox">
+    <summary>请求头（防盗链网站用）</summary>
+    <div class="grid">
+      <div><label for="ua">User-Agent（可空）</label>
+        <input id="ua" type="text" placeholder="留空使用默认"></div>
+      <div><label for="referer">Referer（可空）</label>
+        <input id="referer" type="text" placeholder="https://example.com/"></div>
+      <div><label for="cookie">Cookie（可空）</label>
+        <input id="cookie" type="text" placeholder="a=1; b=2"></div>
+      <div><label for="extra">其他请求头（可空，格式 名称: 值）</label>
+        <input id="extra" type="text" placeholder="X-Forwarded-For: 1.2.3.4"></div>
+    </div>
+  </details>
+
+  <section class="row">
+    <button id="parseBtn">① 解析</button>
+    <label class="checkbox"><input id="remuxCb" type="checkbox"> TS 流转 MP4（加载 mux.js，较大视频会慢）</label>
+  </section>
+
+  <section id="variantBox" hidden>
+    <label>清晰度（master playlist）</label>
+    <div id="variants"></div>
+  </section>
+
+  <section class="row">
+    <button id="dlBtn" class="primary" disabled>② 开始下载</button>
+    <button id="cancelBtn" hidden>取消</button>
+    <span id="summary" class="muted"></span>
+  </section>
+
+  <section id="progressBox" hidden>
+    <progress id="bar" max="100" value="0"></progress>
+    <div id="stats" class="muted"></div>
+  </section>
+
+  <div id="log" class="log"></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

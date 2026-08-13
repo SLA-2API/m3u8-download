@@ -2,6 +2,9 @@
 
 基于 Python 的 M3U8 视频下载工具：解析 m3u8 后**并发下载分片**，由 FFmpeg 合并转封装为 MP4。
 
+> 🌐 另有 **纯前端网页版**（`web/` 目录）：浏览器内完成下载与合并，可部署到
+> [Cloudflare Pages](https://pages.cloudflare.com/)，无需安装任何软件。详见 [web/README.md](web/README.md)。
+
 ## 功能
 
 - 🚀 并发分片下载（默认 16 线程，`-w` 可调），远快于 FFmpeg 单连接串行拉流
