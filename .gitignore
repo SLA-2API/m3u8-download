@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 虚拟环境
+m3u8download/
+
+# macOS
+.DS_Store
+
+# 测试/临时产物
+test_out/
+*.part.d/
+*.part
