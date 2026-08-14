@@ -95,6 +95,7 @@ export function parsePlaylist(text, baseUrl) {
   let currentKey = null;
   let pendingBr = null;
   let extinf = null;
+  const resOffsets = new Map(); // BYTERANGE 无偏移时同一资源的累计位置
 
   for (const raw of lines) {
     const s = raw.trim();
@@ -112,7 +113,9 @@ export function parsePlaylist(text, baseUrl) {
           };
     } else if (s.startsWith('#EXT-X-MAP:')) {
       const a = parseAttrs(s.slice('#EXT-X-MAP:'.length));
-      map = { uri: resolveUrl(baseUrl, a.URI), br: parseByterange(a.BYTERANGE) };
+      const mbr = parseByterange(a.BYTERANGE);
+      if (mbr && mbr.off === null) mbr.off = 0; // MAP 无偏移时从资源开头取
+      map = { uri: resolveUrl(baseUrl, a.URI), br: mbr };
     } else if (s.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
       mediaSequence = parseInt(s.slice('#EXT-X-MEDIA-SEQUENCE:'.length), 10) || 0;
     } else if (s.startsWith('#EXT-X-BYTERANGE:')) {
@@ -121,13 +124,17 @@ export function parsePlaylist(text, baseUrl) {
       const m = s.match(/#EXTINF:\s*([0-9.]+)/);
       extinf = m ? parseFloat(m[1]) : 0;
     } else if (!s.startsWith('#')) {
+      const su = resolveUrl(baseUrl, s);
       let br = null;
       if (pendingBr) {
+        // 无显式偏移时按规范累计：同一资源上一次分片的结束位置
+        if (pendingBr.off === null) pendingBr.off = resOffsets.get(su) || 0;
+        resOffsets.set(su, pendingBr.off + pendingBr.len);
         br = pendingBr;
         pendingBr = null;
       }
       segments.push({
-        url: resolveUrl(baseUrl, s),
+        url: su,
         duration: extinf || 0,
         br,
         key: currentKey ? { ...currentKey } : null,

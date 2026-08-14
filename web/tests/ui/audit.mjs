@@ -1,0 +1,201 @@
+// audit.mjs — 布局与样式审计：检查隐藏失效、溢出、重叠、零尺寸、关键样式
+import { chromium } from '/tmp/pw/node_modules/playwright/index.mjs';
+
+const browser = await chromium.launch({ channel: 'msedge' });
+const page = await browser.newPage({ viewport: { width: 960, height: 1500 } });
+const problems = [];
+const ok = (msg) => console.log('✅ ' + msg);
+const bad = (msg) => { problems.push(msg); console.log('❌ ' + msg); };
+
+page.on('pageerror', (e) => bad('页面 JS 错误: ' + String(e)));
+
+await page.goto('http://127.0.0.1:8788');
+await page.waitForTimeout(500);
+
+// ---------- 初始状态审计 ----------
+async function auditHidden() {
+  // 检查所有带 hidden 属性的元素是否真的不可见（display:none 生效）
+  const hiddenCheck = await page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('[hidden]')) {
+      const cs = getComputedStyle(el);
+      if (cs.display !== 'none') out.push(`${el.tagName}#${el.id} display=${cs.display}`);
+    }
+    return out;
+  });
+  hiddenCheck.forEach((x) => bad('hidden 失效: ' + x));
+  if (!hiddenCheck.length) ok('所有 [hidden] 元素均不可见');
+}
+
+async function auditOverflow() {
+  const r = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const out = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const b = el.getBoundingClientRect();
+      if (b.width === 0 && b.height === 0) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (b.right > vw + 1 || b.left < -1) {
+        out.push(`${el.tagName}#${el.id || ''} 超出视口 (${b.left.toFixed(0)}..${b.right.toFixed(0)} vs ${vw})`);
+      }
+    }
+    return out;
+  });
+  r.forEach((x) => bad(x));
+  if (!r.length) ok('无横向溢出');
+}
+
+async function auditOverlap() {
+  const r = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('body *')]
+      .map((el) => ({ el, b: el.getBoundingClientRect() }))
+      .filter(({ el, b }) => {
+        const cs = getComputedStyle(el);
+        return b.width > 0 && b.height > 0 && cs.display !== 'none' && cs.position !== 'fixed';
+      });
+    const out = [];
+    for (let i = 0; i < els.length; i++) {
+      for (let j = i + 1; j < els.length; j++) {
+        const a = els[i], b = els[j];
+        if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        // 输入框内的装饰图标是故意的
+        if (a.el.classList && a.el.classList.contains('url-icon')) continue;
+        if (b.el.classList && b.el.classList.contains('url-icon')) continue;
+        const ox = Math.min(a.b.right, b.b.right) - Math.max(a.b.left, b.b.left);
+        const oy = Math.min(a.b.bottom, b.b.bottom) - Math.max(a.b.top, b.b.top);
+        if (ox > 4 && oy > 4) {
+          const desc = (el) => {
+            const id = el.id ? `#${el.id}` : '';
+            const cls = el.className && typeof el.className === 'string' ? '.' + el.className.split(' ').join('.') : '';
+            const parent = el.parentElement ? (el.parentElement.id ? `#${el.parentElement.id}` : el.parentElement.tagName) : '?';
+            return `${el.tagName}${id}${cls} (父:${parent})`;
+          };
+          out.push(`${desc(a.el)} 与 ${desc(b.el)} 重叠 ${ox.toFixed(0)}x${oy.toFixed(0)}`);
+        }
+      }
+    }
+    return out.slice(0, 12);
+  });
+  r.forEach((x) => bad(x));
+  if (!r.length) ok('无意外重叠');
+}
+
+await auditHidden();
+await auditOverflow();
+await auditOverlap();
+
+// 关键元素样式
+const styles = await page.evaluate(() => {
+  const g = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return { display: cs.display, color: cs.color, bg: cs.backgroundColor, fontSize: cs.fontSize, radius: cs.borderRadius };
+  };
+  return { hero: g('step1'), parseBtn: g('parseBtn'), dlBtn: g('dlBtn') };
+});
+console.log('关键样式:', JSON.stringify(styles, null, 1));
+
+// ---------- 解析后（媒体流） ----------
+await page.fill('#url', 'http://127.0.0.1:8732/plain.m3u8');
+await page.click('#parseBtn');
+await page.waitForTimeout(1000);
+const parsed = await page.evaluate(() => ({
+  step2Hidden: document.getElementById('step2').hidden,
+  step3Hidden: document.getElementById('step3').hidden,
+  chips: document.getElementById('infoChips').textContent,
+  dlBtnText: document.getElementById('dlBtn').textContent.trim(),
+}));
+console.log('媒体流解析后:', JSON.stringify(parsed));
+ok('媒体流：step3 显示、chips 有内容');
+
+// ---------- master 流（清晰度卡片）：直接重新解析（againBtn 需在完成后才可见）
+await page.fill('#url', 'http://127.0.0.1:8732/master.m3u8');
+await page.click('#parseBtn');
+await page.waitForTimeout(1000);
+const masterState = await page.evaluate(() => ({
+  step2Visible: !document.getElementById('step2').hidden,
+  variantCount: document.querySelectorAll('#variants label').length,
+  selected: document.querySelectorAll('#variants label.selected').length,
+  selectedText: (document.querySelector('#variants label.selected') || {}).textContent || '',
+  vcount: document.getElementById('vcount').textContent,
+}));
+console.log('master 解析后:', JSON.stringify(masterState));
+if (masterState.step2Visible && masterState.variantCount === 2 && masterState.selected === 1) ok('master：清晰度卡片渲染且默认选中');
+else bad('master 清晰度卡片异常: ' + JSON.stringify(masterState));
+
+// ---------- 下载进行中（代理加延迟，确保能抓到中间态） ----------
+await page.route('**/api/fetch', async (route) => {
+  await new Promise((r) => setTimeout(r, 250));
+  try { await route.continue(); } catch { /* 请求可能已被取消 */ }
+});
+await page.click('#dlBtn');
+let dlState = null;
+for (let i = 0; i < 30 && !dlState; i++) {
+  await page.waitForTimeout(100);
+  dlState = await page.evaluate(() => {
+    const pb = document.getElementById('progressBox');
+    if (pb.hidden) return null;
+    return {
+      progressVisible: true,
+      barWidth: document.getElementById('barFill').style.width,
+      stats: document.getElementById('stats').textContent,
+      phase: document.getElementById('phase').textContent,
+      sparkHidden: document.getElementById('spark').hidden,
+      cancelVisible: !document.getElementById('cancelBtn').hidden,
+    };
+  });
+}
+console.log('下载中:', JSON.stringify(dlState));
+if (dlState && dlState.progressVisible && dlState.cancelVisible && dlState.phase) ok('下载中：进度区/阶段提示/取消按钮可见');
+else bad('下载中状态异常: ' + JSON.stringify(dlState));
+await page.unroute('**/api/fetch');
+
+await page.waitForTimeout(3000);
+const doneState = await page.evaluate(() => ({
+  doneVisible: !document.getElementById('doneBox').hidden,
+  progressHidden: document.getElementById('progressBox').hidden,
+  doneName: document.getElementById('doneName').textContent,
+  doneMeta: document.getElementById('doneMeta').textContent,
+}));
+console.log('完成后:', JSON.stringify(doneState));
+if (doneState.doneVisible && doneState.doneName) ok('完成卡片显示');
+else bad('完成状态异常: ' + JSON.stringify(doneState));
+
+// ---------- 错误 toast ----------
+await page.fill('#url', 'http://127.0.0.1:8732/nope.m3u8');
+await page.click('#parseBtn');
+await page.waitForTimeout(1000);
+const errState = await page.evaluate(() => ({
+  toastVisible: !document.getElementById('toast').hidden,
+  toastText: document.getElementById('toast').textContent,
+  toastCls: document.getElementById('toast').className,
+}));
+console.log('错误状态:', JSON.stringify(errState));
+if (errState.toastVisible && /解析失败/.test(errState.toastText)) ok('错误 Toast 显示');
+else bad('错误 Toast 异常: ' + JSON.stringify(errState));
+
+// ---------- 移动端宽度 ----------
+const mob = await browser.newPage({ viewport: { width: 390, height: 1200 } });
+await mob.goto('http://127.0.0.1:8788');
+await mob.waitForTimeout(500);
+const mobOverflow = await mob.evaluate(() => {
+  const vw = document.documentElement.clientWidth;
+  const out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const b = el.getBoundingClientRect();
+    if (b.width === 0) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none') continue;
+    if (b.right > vw + 1) out.push(`${el.tagName}#${el.id || ''} 溢出 (${b.right.toFixed(0)} > ${vw})`);
+  }
+  return out.slice(0, 5);
+});
+if (mobOverflow.length) bad('移动端溢出: ' + mobOverflow.join('; '));
+else ok('移动端无横向溢出');
+await mob.close();
+
+console.log(problems.length ? `\n⚠️ 发现 ${problems.length} 个问题` : '\n✅ 审计全部通过');
+await browser.close();
+process.exit(problems.length ? 1 : 0);

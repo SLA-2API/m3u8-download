@@ -379,7 +379,7 @@ function buildState(media, headers, baseName) {
   const isFmp4 = !!media.map;
   const summary = `${media.segments.length} 个分片 · ${fmtTime(totalDur)}`;
   const chips = [];
-  chips.push(chip(`⏱ ${fmtTime(totalDur) || '?'}`));
+  chips.push(chip(`⏱ ${totalDur ? fmtTime(totalDur) : '时长未知'}`));
   chips.push(chip(`${media.segments.length} 分片`));
   chips.push(chip(isFmp4 ? 'fMP4' : 'TS 流'));
   if (encrypted) chips.push(chip('🔒 加密流', 'ok'));

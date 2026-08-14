@@ -94,6 +94,20 @@ if (readFileSync(join(PLAIN_DIR, 'plain.m3u8'), 'utf8')) {
   // 为 mux.js 测试保存前 3 片
   mkdirSync('/tmp/mux_in', { recursive: true });
   parts.slice(0, 3).forEach((p, i) => writeFileSync(`/tmp/mux_in/seg${i}.ts`, p));
+
+  // BYTERANGE 累计偏移（无显式 @offset）解析与下载
+  const rb = await localFn(`${base}/byterange.m3u8`);
+  const brMedia = core.parsePlaylist(dec(await rb.arrayBuffer()), rb.url);
+  check('BYTERANGE：4 分片且偏移已解析',
+    brMedia.segments.length === 4 &&
+    brMedia.segments.every((s) => s.br && Number.isInteger(s.br.off)));
+  const brParts = await core.downloadSegments(localFn, brMedia.segments, {}, { concurrency: 4 });
+  const brJoined = new Blob(brParts).size;
+  const mainBytes = readFileSync(join(PLAIN_DIR, 'main.ts')).byteLength;
+  check('BYTERANGE 拼接字节与资源一致', brJoined === mainBytes, `${brJoined} vs ${mainBytes}`);
+  const seg0 = readFileSync(join(PLAIN_DIR, 'seg_000.ts'));
+  check('BYTERANGE 首片字节一致', brParts[0].every((b, i) => b === seg0[i]));
+
   server.close();
 } else {
   console.log('⚠️ 跳过本地 TS 下载测试（缺少 /tmp/hls_plain，见 web/README.md）');

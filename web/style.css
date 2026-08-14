@@ -43,6 +43,9 @@
 
 * { box-sizing: border-box; }
 
+/* hidden 属性必须永远生效（防止 display 规则覆盖） */
+[hidden] { display: none !important; }
+
 html { scroll-behavior: smooth; }
 
 body {
@@ -200,6 +203,8 @@ details.advanced {
   border-top: 1px dashed var(--line);
   padding-top: 12px;
 }
+/* 折叠时必须隐藏内容（作者的 display 规则会覆盖 UA 的隐藏，需显式声明） */
+details.advanced:not([open]) > *:not(summary) { display: none !important; }
 details.advanced summary {
   cursor: pointer;
   color: var(--muted);
@@ -353,6 +358,7 @@ details.advanced[open] summary::before { transform: rotate(90deg); display: inli
   border-radius: 10px;
   background: var(--bg);
 }
+#spark[hidden] { display: none; }
 
 /* ---------- 完成卡片 ---------- */
 #doneBox {

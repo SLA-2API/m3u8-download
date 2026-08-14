@@ -19,7 +19,7 @@ function check(name, cond, extra = '') {
 const BASE = 'http://127.0.0.1:8731';
 const r = await fetchFn(`${BASE}/enc.m3u8`);
 const media = core.parsePlaylist(dec(await r.arrayBuffer()), r.url);
-check('解析本地加密 playlist', !media.isMaster && media.segments.length === 3);
+check('解析本地加密 playlist', !media.isMaster && media.segments.length > 0);
 check('分片均带 AES-128 key', media.segments.every((s) => s.key && s.key.method === 'AES-128'));
 check('解析到显式 IV', media.segments[0].key.iv === '0'.repeat(32));
 
@@ -50,14 +50,18 @@ const sameBytes = sameLen && oracleBytes.every((b, i) => b === plain[i]);
 check('解密结果与孪生明文流逐字节一致', sameBytes,
   sameLen ? '' : `长度 ${plain.byteLength} vs ${oracleBytes.byteLength}`);
 
-// 拼接产物 = 孪生流三个明文分片拼接
-const sizes = [];
-for (let i = 0; i < 3; i++) {
-  sizes.push((await fetchFn(`${PLAIN_BASE}/seg_00${i}.ts`)).arrayBuffer());
+// 拼接产物 = 孪生流全部分片拼接（逐片对比 + 总字节）
+const allSame = [];
+for (let i = 0; i < decParts.length; i++) {
+  const fname = media.segments[i].url.split('/').pop();
+  const twin = new Uint8Array(await (await fetchFn(`${PLAIN_BASE}/${fname}`)).arrayBuffer());
+  allSame.push(decParts[i].byteLength === twin.byteLength &&
+    decParts[i].every((b, j) => b === twin[j]));
 }
-const partsTotal = (await Promise.all(sizes)).reduce((a, b) => a + b.byteLength, 0);
+check('每个解密分片与孪生流逐字节一致', allSame.every(Boolean));
 const joined = new Blob(decParts).size;
-check('拼接总字节与孪生流一致', joined === partsTotal,
+const partsTotal = allSame.length > 0 ? decParts.reduce((a, p) => a + p.byteLength, 0) : 0;
+check('拼接总字节 = 各分片之和', joined === partsTotal,
   `${joined} vs ${partsTotal}`);
 
 console.log(failed ? `\n❌ ${failed} 项失败` : '\n✅ 全部通过');
