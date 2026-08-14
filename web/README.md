@@ -50,8 +50,14 @@ npx wrangler pages deploy web --project-name m3u8-downloader
 ## 测试（Node）
 
 ```bash
-node web/tests/test_core.mjs      # 解析/并发下载/解密/fMP4 组装（需外网）
-node web/tests/test_enc_seqiv.mjs # 默认 IV(媒体序号) 解密路径，自包含，无需外部服务
+# 先准备本地确定性测试流（ffmpeg 生成 20 片明文 TS）
+mkdir -p /tmp/hls_plain && cd /tmp/hls_plain
+ffmpeg -f lavfi -i "testsrc=duration=40:size=160x120:rate=10" -f lavfi -i "sine=frequency=440:duration=40" \
+  -c:v mpeg2video -c:a aac -shortest \
+  -f hls -hls_time 2 -hls_playlist_type vod -hls_segment_filename "seg_%03d.ts" plain.m3u8
+
+node web/tests/test_core.mjs      # 解析/并发下载/解密/fMP4 组装（远端主机不可达时自动跳过）
+node web/tests/test_enc_seqiv.mjs # 默认 IV(媒体序号) 解密路径，自包含
 node web/tests/mux_test.mjs       # mux.js TS→MP4 重封装（需先跑 test_core.mjs 与 /tmp/mux-test 安装 mux.js）
 # 显式 IV 解密与代理测试需要本地服务：
 python3 -m http.server 8731 --directory /tmp/hls_enc --bind 127.0.0.1
