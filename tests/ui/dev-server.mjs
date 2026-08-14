@@ -1,9 +1,11 @@
 // dev-server.mjs — 本地调试服务器：静态文件 + /api/fetch 代理（模拟 Pages Functions）
+// 运行：node tests/ui/dev-server.mjs （站点根 = 仓库根）
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
-import { join, extname, normalize, resolve } from 'node:path';
+import { join, extname, normalize, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve('web');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
