@@ -23,7 +23,7 @@
 
 ## 部署
 
-### Cloudflare Pages（推荐，代理开箱即用）
+### Cloudflare Pages
 
 1. Cloudflare 控制台 → Workers & Pages → Create → Pages → **Connect to Git**
 2. 选择本仓库，Production branch 选 `web`，构建配置：
@@ -32,18 +32,22 @@
    - Build output directory：留空
 3. 部署完成后，`functions/api/fetch.js` 自动变成 `/api/fetch` 路由（CORS 代理）
 
-### 腾讯 EdgeOne Pages（需自备代理）
+### 腾讯 EdgeOne Pages（原生支持，开箱即用）
 
-> ⚠️ EdgeOne Pages **不识别** `functions/` 目录约定（会当静态文件发布），
-> 也不支持在 Pages 项目内配置边缘函数。静态部分照常部署，跨域代理需要单独部署：
+EdgeOne Pages 使用 `/edge-functions` 目录约定生成函数路由（与 Cloudflare 的 `functions/` 不同）。
+本仓库已内置 **`edge-functions/api/fetch.js`** → 自动生成 `/api/fetch` 路由，与页面默认代理地址一致：
 
-1. 连接 GitHub 仓库，分支选 `web`，根目录留空，重新部署（页面资源即正常）
-2. 部署代理：把仓库根目录的 **`proxy-worker.js`** 部署到任意 Serverless 平台
-   （Cloudflare Workers / Deno Deploy / Vercel 等均可，代码通用）：
-   - Cloudflare Workers：控制台 → Workers → 创建 → 粘贴 `proxy-worker.js` 内容 → 部署，
-     得到 `https://xxx.workers.dev`
-   - Deno Deploy / Vercel：同样粘贴即可
-3. 打开页面 → **高级选项 → 代理地址** → 粘贴代理 URL（如 `https://xxx.workers.dev`）→ 解析下载
+1. EdgeOne Pages → 连接 GitHub 仓库，分支选 `web`，根目录留空，构建部署
+2. 部署完成后 `/api/fetch` 即为 CORS 代理，页面直接可用，无需任何额外配置
+3. 若出现"代理不可用"：确认部署包含 `edge-functions/` 目录（可在 EdgeOne 控制台查看构建产物）
+
+> 注意：EdgeOne 规则为「静态资源优先于函数路由」，本仓库无 `/api/fetch` 静态文件，不受影响。
+
+### 其他静态平台（GitHub Pages 等）
+
+静态托管无法运行函数，需把 **`proxy-worker.js`** 部署到任意 Serverless 平台
+（Cloudflare Workers / Deno Deploy / Vercel 均可，代码通用），得到 URL 后填入页面
+「高级选项 → 代理地址」（如 `https://xxx.workers.dev`），保存在本地浏览器。
 
 ### Wrangler CLI（Cloudflare）
 
@@ -106,6 +110,9 @@ ffmpeg -f lavfi -i "testsrc=duration=40:size=160x120:rate=10" -f lavfi -i "sine=
 ├── style.css
 ├── core.js             # 纯逻辑：解析/下载/解密/组装（无 DOM，可测试）
 ├── functions/
-│   └── api/fetch.js    # Cloudflare Pages Function：CORS 转发代理（/api/fetch）
+│   └── api/fetch.js    # Cloudflare Pages Function：CORS 代理（/api/fetch）
+├── edge-functions/
+│   └── api/fetch.js    # EdgeOne Pages 边缘函数：CORS 代理（/api/fetch，同一路由）
+├── proxy-worker.js     # 独立 Serverless 代理（CF Workers / Deno / Vercel 通用）
 └── tests/              # Node 测试（含 tests/ui/ 的 UI 审计与本地服务器）
 ```

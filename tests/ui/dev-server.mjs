@@ -1,9 +1,11 @@
-// dev-server.mjs — 本地调试服务器：静态文件 + /api/fetch 代理（模拟 Pages Functions）
-// 运行：node tests/ui/dev-server.mjs （站点根 = 仓库根）
+// dev-server.mjs — 本地调试服务器：静态文件 + /api/fetch 边缘函数（直接调用真实的
+// edge-functions/api/fetch.js，本地测试即生产代码验证）
+// 运行：node tests/ui/dev-server.mjs （站点根 = 仓库根，PORT 环境变量可改端口）
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, extname, normalize, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { onRequest } from '../../edge-functions/api/fetch.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const MIME = {
@@ -20,42 +22,37 @@ const MIME = {
 const readBody = (req) => new Promise((r, j) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
-  req.on('end', () => r(Buffer.concat(chunks).toString('utf8')));
+  req.on('end', () => r(Buffer.concat(chunks)));
   req.on('error', j);
 });
+
+/** 把 node 请求转换为 Web Request 并交给边缘函数处理 */
+async function runEdgeFunction(req, url) {
+  const body = req.method === 'POST' ? await readBody(req) : undefined;
+  const webReq = new Request(`http://localhost${url.pathname}${url.search}`, {
+    method: req.method,
+    headers: req.headers,
+    body,
+  });
+  const resp = await onRequest({ request: webReq });
+  const buf = Buffer.from(await resp.arrayBuffer());
+  const headers = {};
+  resp.headers.forEach((v, k) => { headers[k] = v; });
+  return { status: resp.status, headers, body: buf };
+}
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
 
-  if (url.pathname === '/api/fetch' && req.method === 'POST') {
-    let body;
-    try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
-    const h = { ...(body.headers || {}) };
-    if (!h['User-Agent']) h['User-Agent'] = 'Mozilla/5.0';
-    if (body.range) h['Range'] = body.range;
+  if (url.pathname.startsWith('/api/fetch')) {
     try {
-      const upstream = await fetch(body.url, { headers: h, redirect: 'follow', signal: AbortSignal.timeout(60000) });
-      const buf = await upstream.arrayBuffer();
-      res.writeHead(upstream.status, {
-        'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
-        'Access-Control-Allow-Origin': '*',
-        'X-Final-URL': upstream.url,
-      });
-      res.end(Buffer.from(buf));
+      const out = await runEdgeFunction(req, url);
+      res.writeHead(out.status, out.headers);
+      res.end(out.body);
     } catch (e) {
-      res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
-      res.end('proxy error: ' + e.message);
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('edge function error: ' + e.message);
     }
-    return;
-  }
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-      'Access-Control-Max-Age': '86400',
-    });
-    res.end();
     return;
   }
 
