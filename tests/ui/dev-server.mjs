@@ -49,7 +49,12 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, { 'Access-Control-Allow-Origin': '*' });
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Max-Age': '86400',
+    });
     res.end();
     return;
   }
@@ -62,4 +67,5 @@ const server = createServer(async (req, res) => {
   res.end(readFileSync(file));
 });
 
-server.listen(8788, '127.0.0.1', () => console.log('dev server: http://127.0.0.1:8788'));
+const PORT = Number(process.env.PORT || 8788);
+server.listen(PORT, '127.0.0.1', () => console.log(`dev server: http://127.0.0.1:${PORT}`));

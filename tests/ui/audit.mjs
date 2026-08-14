@@ -163,6 +163,29 @@ console.log('完成后:', JSON.stringify(doneState));
 if (doneState.doneVisible && doneState.doneName) ok('完成卡片显示');
 else bad('完成状态异常: ' + JSON.stringify(doneState));
 
+// ---------- 自定义代理地址（模拟 EdgeOne 场景：填远程代理 URL） ----------
+await page.click('details.advanced summary'); // 展开高级选项
+await page.waitForTimeout(200);
+await page.fill('#proxy', 'http://127.0.0.1:8789/api/fetch');
+await page.fill('#url', 'http://127.0.0.1:8732/plain.m3u8');
+await page.click('#parseBtn');
+await page.waitForTimeout(1200);
+const viaProxy = await page.evaluate(() => ({
+  step3Visible: !document.getElementById('step3').hidden,
+  chips: document.getElementById('infoChips').textContent,
+  saved: localStorage.getItem('m3u8dl.proxy'),
+}));
+console.log('自定义代理:', JSON.stringify(viaProxy));
+if (viaProxy.step3Visible && /分片/.test(viaProxy.chips) &&
+    viaProxy.saved === 'http://127.0.0.1:8789/api/fetch') {
+  ok('自定义代理地址生效且已保存到本地');
+} else {
+  bad('自定义代理异常: ' + JSON.stringify(viaProxy));
+}
+// 清空恢复默认
+await page.fill('#proxy', '');
+await page.evaluate(() => localStorage.removeItem('m3u8dl.proxy'));
+
 // ---------- 错误 toast ----------
 await page.fill('#url', 'http://127.0.0.1:8732/nope.m3u8');
 await page.click('#parseBtn');

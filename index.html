@@ -36,7 +36,7 @@
       <button id="parseBtn" class="btn primary">解析链接</button>
     </div>
     <details class="advanced">
-      <summary>高级选项 · 请求头（防盗链网站用）</summary>
+      <summary>高级选项 · 请求头 / 代理（防盗链网站用）</summary>
       <div class="adv-grid">
         <label>User-Agent
           <input id="ua" type="text" placeholder="留空使用默认">
@@ -49,6 +49,10 @@
         </label>
         <label>其他请求头
           <input id="extra" type="text" placeholder="名称: 值">
+        </label>
+        <label>代理地址（部署在 Cloudflare Pages 时留空即可）
+          <input id="proxy" type="text" placeholder="/api/fetch 或 https://你的代理.workers.dev"
+                 autocomplete="off">
         </label>
       </div>
       <label class="check">

@@ -32,46 +32,18 @@
    - Build output directory：留空
 3. 部署完成后，`functions/api/fetch.js` 自动变成 `/api/fetch` 路由（CORS 代理）
 
-### 腾讯 EdgeOne Pages（需手动配置边缘函数）
+### 腾讯 EdgeOne Pages（需自备代理）
 
 > ⚠️ EdgeOne Pages **不识别** `functions/` 目录约定（会当静态文件发布），
-> 且仓库根目录部署时页面引用会 404（本站文件已在分支根目录，重新部署后资源路径即正常）。
-> 跨域代理需要手动创建"边缘函数"：
+> 也不支持在 Pages 项目内配置边缘函数。静态部分照常部署，跨域代理需要单独部署：
 
-1. 连接 GitHub 仓库，分支选 `web`，根目录留空，重新部署（资源 404 即解决）
-2. EdgeOne 控制台 → **边缘函数** → 新建函数 `fetch-proxy`，代码如下（API 与 Workers 兼容）：
-
-```js
-export default {
-  async fetch(request) {
-    const cors = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    };
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    let url, headers = {}, range = null;
-    try {
-      const body = await request.json();
-      url = body.url; headers = body.headers || {}; range = body.range || null;
-    } catch { return new Response('bad json', { status: 400, headers: cors }); }
-    if (!url) return new Response('missing url', { status: 400, headers: cors });
-    const h = { ...headers, 'User-Agent': headers['User-Agent'] || 'Mozilla/5.0' };
-    if (range) h['Range'] = range;
-    try {
-      const resp = await fetch(url, { headers: h, redirect: 'follow' });
-      return new Response(resp.body, {
-        status: resp.status,
-        headers: { ...cors, 'Content-Type': resp.headers.get('content-type') || 'application/octet-stream', 'X-Final-URL': resp.url },
-      });
-    } catch (e) {
-      return new Response('upstream error: ' + e.message, { status: 502, headers: cors });
-    }
-  },
-};
-```
-
-3. 为该函数绑定路由：`/api/fetch`，请求方法 `GET/POST/OPTIONS`，执行方式"直通"
+1. 连接 GitHub 仓库，分支选 `web`，根目录留空，重新部署（页面资源即正常）
+2. 部署代理：把仓库根目录的 **`proxy-worker.js`** 部署到任意 Serverless 平台
+   （Cloudflare Workers / Deno Deploy / Vercel 等均可，代码通用）：
+   - Cloudflare Workers：控制台 → Workers → 创建 → 粘贴 `proxy-worker.js` 内容 → 部署，
+     得到 `https://xxx.workers.dev`
+   - Deno Deploy / Vercel：同样粘贴即可
+3. 打开页面 → **高级选项 → 代理地址** → 粘贴代理 URL（如 `https://xxx.workers.dev`）→ 解析下载
 
 ### Wrangler CLI（Cloudflare）
 

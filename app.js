@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   url: $('url'), ua: $('ua'), referer: $('referer'), cookie: $('cookie'), extra: $('extra'),
-  parseBtn: $('parseBtn'), dlBtn: $('dlBtn'), cancelBtn: $('cancelBtn'),
+  proxy: $('proxy'), parseBtn: $('parseBtn'), dlBtn: $('dlBtn'), cancelBtn: $('cancelBtn'),
   step1: $('step1'), step2: $('step2'), step3: $('step3'),
   vcount: $('vcount'), variants: $('variants'),
   infoChips: $('infoChips'), readyBox: $('readyBox'),
@@ -69,9 +69,28 @@ function collectHeaders() {
   return h;
 }
 
-const fetchFn = core.makeBrowserFetchFn('/api/fetch');
+// ---------- 代理 ----------
+// 默认用同源 /api/fetch（Cloudflare Pages 的 functions/ 目录自动生效）；
+// 其他平台（如 EdgeOne Pages）可填写任意 Serverless 平台的代理地址，保存在本地。
+const PROXY_KEY = 'm3u8dl.proxy';
+try { els.proxy.value = localStorage.getItem(PROXY_KEY) || ''; } catch { /* 隐私模式 */ }
+els.proxy.addEventListener('change', () => {
+  try {
+    const v = els.proxy.value.trim();
+    if (v) localStorage.setItem(PROXY_KEY, v);
+    else localStorage.removeItem(PROXY_KEY);
+  } catch { /* 忽略 */ }
+});
+
+const getFetchFn = () => core.makeBrowserFetchFn(els.proxy.value.trim() || '/api/fetch');
+
+/** 代理失败时的友好提示 */
+function proxyHint(e) {
+  return `（代理不可用：${e.message}。Cloudflare Pages 部署自带 /api/fetch；其他平台请在高级选项中填写代理地址）`;
+}
 
 async function fetchText(url, headers) {
+  const fetchFn = getFetchFn();
   const r = await fetchFn(url, { headers });
   if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
   return { text: new TextDecoder().decode(await r.arrayBuffer()), finalUrl: r.url };
@@ -144,7 +163,9 @@ async function doParse() {
     els.step3.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     log(`✅ 解析完成：${master.isMaster ? `${master.variants.length} 个清晰度` : '单路视频流'}`, 'ok');
   } catch (e) {
-    toast(`解析失败：${e.message}`, 'err');
+    const hint = /proxy|fetch|代理|网络|Failed to fetch/i.test(String(e && e.message))
+      ? proxyHint(e) : '';
+    toast(`解析失败：${e.message}${hint}`, 'err');
     log(`❌ ${e.message}`, 'err');
     els.step3.hidden = true;
   } finally {
@@ -250,6 +271,7 @@ async function doDownload() {
 
     setPhase(`下载分片中 0/${segments.length}`);
     log(`⏬ 开始下载 ${segments.length} 个分片（并发 8）...`);
+    const fetchFn = getFetchFn();
 
     let parts = await core.downloadSegments(fetchFn, segments, state.headers, {
       concurrency: 8,
@@ -316,7 +338,9 @@ async function doDownload() {
     if (e && e.name === 'AbortError') {
       log('⏹ 已取消', 'dim');
     } else {
-      toast(`下载失败：${e.message}`, 'err');
+      const hint = /proxy|fetch|代理|网络|Failed to fetch/i.test(String(e && e.message))
+        ? proxyHint(e) : '';
+      toast(`下载失败：${e.message}${hint}`, 'err');
       log(`❌ 下载失败：${e.message}`, 'err');
     }
   } finally {
