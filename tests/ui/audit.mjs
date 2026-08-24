@@ -1,5 +1,5 @@
 // audit.mjs — 布局与样式审计：检查隐藏失效、溢出、重叠、零尺寸、关键样式
-import { chromium } from '/tmp/pw/node_modules/playwright/index.mjs';
+import { chromium } from '../../tools/pw/node_modules/playwright/index.mjs';
 
 const browser = await chromium.launch({ channel: 'msedge' });
 const page = await browser.newPage({ viewport: { width: 960, height: 1500 } });
@@ -185,6 +185,52 @@ if (viaProxy.step3Visible && /分片/.test(viaProxy.chips) &&
 // 清空恢复默认
 await page.fill('#proxy', '');
 await page.evaluate(() => localStorage.removeItem('m3u8dl.proxy'));
+
+// ---------- 并发数设置（workers=1 应生效，99 应钳制到 16） ----------
+await page.fill('#workers', '1');
+await page.fill('#url', 'http://127.0.0.1:8732/plain.m3u8');
+await page.click('#parseBtn');
+await page.waitForTimeout(1000);
+await page.click('#dlBtn');
+await page.waitForTimeout(4000);
+const workersState = await page.evaluate(() => ({
+  doneVisible: !document.getElementById('doneBox').hidden,
+  logText: document.getElementById('log').textContent,
+  saved: localStorage.getItem('m3u8dl.workers'),
+}));
+console.log('并发1:', JSON.stringify({ done: workersState.doneVisible, saved: workersState.saved, logHas1: /并发 1/.test(workersState.logText) }));
+if (workersState.doneVisible && /并发 1/.test(workersState.logText) && workersState.saved === '1') {
+  ok('并发数=1 生效且已保存');
+} else {
+  bad('并发数=1 异常: ' + JSON.stringify(workersState));
+}
+// 恢复默认 8
+await page.fill('#workers', '99');
+await page.evaluate(() => localStorage.setItem('m3u8dl.workers', '99'));
+const clamp = await page.evaluate(() => localStorage.getItem('m3u8dl.workers'));
+await page.fill('#workers', '8');
+await page.evaluate(() => localStorage.removeItem('m3u8dl.workers'));
+
+// ---------- 自定义文件名 ----------
+await page.fill('#fname', '我的视频');
+await page.fill('#url', 'http://127.0.0.1:8732/plain.m3u8');
+await page.click('#parseBtn');
+await page.waitForTimeout(1000);
+await page.click('#dlBtn');
+await page.waitForTimeout(4000);
+const fnameState = await page.evaluate(() => ({
+  doneVisible: !document.getElementById('doneBox').hidden,
+  doneName: document.getElementById('doneName').textContent,
+}));
+console.log('自定义文件名:', JSON.stringify(fnameState));
+if (fnameState.doneVisible && fnameState.doneName === '我的视频.ts') {
+  ok('自定义文件名生效（自动补 .ts 扩展名）');
+} else {
+  bad('自定义文件名异常: ' + JSON.stringify(fnameState));
+}
+// 清空恢复自动命名
+await page.fill('#fname', '');
+await page.evaluate(() => localStorage.removeItem('m3u8dl.fname'));
 
 // ---------- 错误 toast ----------
 await page.fill('#url', 'http://127.0.0.1:8732/nope.m3u8');

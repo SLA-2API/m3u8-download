@@ -5,7 +5,8 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   url: $('url'), ua: $('ua'), referer: $('referer'), cookie: $('cookie'), extra: $('extra'),
-  proxy: $('proxy'), parseBtn: $('parseBtn'), dlBtn: $('dlBtn'), cancelBtn: $('cancelBtn'),
+  proxy: $('proxy'), workers: $('workers'), fname: $('fname'),
+  parseBtn: $('parseBtn'), dlBtn: $('dlBtn'), cancelBtn: $('cancelBtn'),
   step1: $('step1'), step2: $('step2'), step3: $('step3'),
   vcount: $('vcount'), variants: $('variants'),
   infoChips: $('infoChips'), readyBox: $('readyBox'),
@@ -69,11 +70,16 @@ function collectHeaders() {
   return h;
 }
 
-// ---------- 代理 ----------
-// 默认用同源 /api/fetch（Cloudflare Pages 的 functions/ 目录自动生效）；
-// 其他平台（如 EdgeOne Pages）可填写任意 Serverless 平台的代理地址，保存在本地。
+// ---------- 代理 / 并发数 ----------
+// 代理默认用同源 /api/fetch（Cloudflare Pages 的 functions/ 与 EdgeOne 的 edge-functions/ 自动生效）；
+// 其他平台可填写任意 Serverless 平台的代理地址。两者都保存在本地。
 const PROXY_KEY = 'm3u8dl.proxy';
-try { els.proxy.value = localStorage.getItem(PROXY_KEY) || ''; } catch { /* 隐私模式 */ }
+const WORKERS_KEY = 'm3u8dl.workers';
+try {
+  els.proxy.value = localStorage.getItem(PROXY_KEY) || '';
+  els.workers.value = localStorage.getItem(WORKERS_KEY) || '8';
+} catch { /* 隐私模式 */ }
+
 els.proxy.addEventListener('change', () => {
   try {
     const v = els.proxy.value.trim();
@@ -81,6 +87,27 @@ els.proxy.addEventListener('change', () => {
     else localStorage.removeItem(PROXY_KEY);
   } catch { /* 忽略 */ }
 });
+els.workers.addEventListener('change', () => {
+  try {
+    localStorage.setItem(WORKERS_KEY, String(getWorkers()));
+  } catch { /* 忽略 */ }
+});
+
+/** 读取并钳制并发数（1–16，默认 8） */
+function getWorkers() {
+  const n = parseInt(els.workers.value, 10);
+  if (!Number.isFinite(n) || n < 1) return 8;
+  return Math.min(16, n);
+}
+
+/** 计算最终文件名：自定义优先，否则用链接派生；扩展名跟随实际格式自动补齐 */
+function resolveFileName(defaultBase, ext) {
+  const raw = els.fname.value.trim();
+  if (!raw) return `${defaultBase}.${ext}`;
+  // 去掉路径分隔与系统不友好字符
+  const clean = raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^_+|_+$/g, '') || defaultBase;
+  return /\.(ts|mp4|m4s|mkv|mov)$/i.test(clean) ? clean : `${clean}.${ext}`;
+}
 
 const getFetchFn = () => core.makeBrowserFetchFn(els.proxy.value.trim() || '/api/fetch');
 
@@ -269,12 +296,13 @@ async function doDownload() {
 
     if (!segments.length) throw new Error('播放列表中没有分片');
 
+    const workers = getWorkers();
     setPhase(`下载分片中 0/${segments.length}`);
-    log(`⏬ 开始下载 ${segments.length} 个分片（并发 8）...`);
+    log(`⏬ 开始下载 ${segments.length} 个分片（并发 ${workers}）...`);
     const fetchFn = getFetchFn();
 
     let parts = await core.downloadSegments(fetchFn, segments, state.headers, {
-      concurrency: 8,
+      concurrency: workers,
       signal: abort.signal,
       onProgress: ({ done, total, bytes }) => {
         const now = performance.now();
@@ -320,7 +348,7 @@ async function doDownload() {
 
     const totalBytes = parts.reduce((a, p) => a + p.byteLength, 0);
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    const fname = `${state.baseName}.${result.ext}`;
+    const fname = resolveFileName(state.baseName, result.ext);
 
     state.blob = result.blob;
     state.fname = fname;

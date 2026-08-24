@@ -50,9 +50,15 @@
         <label>其他请求头
           <input id="extra" type="text" placeholder="名称: 值">
         </label>
-        <label>代理地址（部署在 Cloudflare Pages 时留空即可）
+        <label>代理地址（部署在 Cloudflare/EdgeOne Pages 时留空即可）
           <input id="proxy" type="text" placeholder="/api/fetch 或 https://你的代理.workers.dev"
                  autocomplete="off">
+        </label>
+        <label>下载并发数（1–16，越大越快，默认 8）
+          <input id="workers" type="number" min="1" max="16" step="1" value="8">
+        </label>
+        <label>文件名（留空自动从链接生成；不填扩展名会自动补）
+          <input id="fname" type="text" placeholder="例如：我的视频" autocomplete="off">
         </label>
       </div>
       <label class="check">

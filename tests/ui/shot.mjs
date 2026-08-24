@@ -1,5 +1,5 @@
 // shot.mjs — Playwright 页面截图与交互冒烟测试
-import { chromium } from '/tmp/pw/node_modules/playwright/index.mjs';
+import { chromium } from '../../tools/pw/node_modules/playwright/index.mjs';
 import { mkdirSync } from 'node:fs';
 
 mkdirSync('/tmp/shots', { recursive: true });
