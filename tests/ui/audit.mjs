@@ -1,8 +1,14 @@
 // audit.mjs — 布局与样式审计：检查隐藏失效、溢出、重叠、零尺寸、关键样式
+// 依赖：tools/pw（playwright）、/tmp/mux-test（mux.js 本地注入，避免 CDN 抖动）
 import { chromium } from '../../tools/pw/node_modules/playwright/index.mjs';
+import { readFileSync } from 'node:fs';
+
+// 本地注入真实的 mux.js，让"自动转 MP4"路径确定性可测
+const MUX_SRC = readFileSync('/tmp/mux-test/node_modules/mux.js/dist/mux.js', 'utf8');
 
 const browser = await chromium.launch({ channel: 'msedge' });
 const page = await browser.newPage({ viewport: { width: 960, height: 1500 } });
+await page.addInitScript(MUX_SRC);
 const problems = [];
 const ok = (msg) => console.log('✅ ' + msg);
 const bad = (msg) => { problems.push(msg); console.log('❌ ' + msg); };
@@ -223,14 +229,33 @@ const fnameState = await page.evaluate(() => ({
   doneName: document.getElementById('doneName').textContent,
 }));
 console.log('自定义文件名:', JSON.stringify(fnameState));
-if (fnameState.doneVisible && fnameState.doneName === '我的视频.ts') {
-  ok('自定义文件名生效（自动补 .ts 扩展名）');
+if (fnameState.doneVisible && fnameState.doneName === '我的视频.mp4') {
+  ok('自定义文件名生效（自动转 MP4，补 .mp4 扩展名）');
 } else {
   bad('自定义文件名异常: ' + JSON.stringify(fnameState));
 }
 // 清空恢复自动命名
 await page.fill('#fname', '');
 await page.evaluate(() => localStorage.removeItem('m3u8dl.fname'));
+
+// ---------- 勾选"不转换"→ 输出原始 .ts ----------
+await page.check('#remuxCb');
+await page.fill('#url', 'http://127.0.0.1:8732/plain.m3u8');
+await page.click('#parseBtn');
+await page.waitForTimeout(1000);
+await page.click('#dlBtn');
+await page.waitForTimeout(3000);
+const tsState = await page.evaluate(() => ({
+  doneVisible: !document.getElementById('doneBox').hidden,
+  doneName: document.getElementById('doneName').textContent,
+}));
+console.log('不转换:', JSON.stringify(tsState));
+if (tsState.doneVisible && /\.ts$/.test(tsState.doneName)) {
+  ok('勾选不转换 → 保存 .ts');
+} else {
+  bad('不转换异常: ' + JSON.stringify(tsState));
+}
+await page.uncheck('#remuxCb');
 
 // ---------- 错误 toast ----------
 await page.fill('#url', 'http://127.0.0.1:8732/nope.m3u8');

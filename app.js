@@ -331,22 +331,29 @@ async function doDownload() {
       parts = await core.decryptSegments(fetchFn, segments, parts, state.headers);
     }
 
-    // 组装
+    // 组装：fMP4 直接出 .mp4；TS 默认自动转封装 MP4（本机完成），失败或勾选"不转换"则存 .ts
+    const totalBytes = parts.reduce((a, p) => a + p.byteLength, 0);
     let result;
     if (state.isFmp4) {
       setIndeterminate('组装视频文件中…');
       result = await core.assembleFmp4(fetchFn, map, parts, state.headers);
     } else if (els.remuxCb.checked) {
-      setIndeterminate('转换 MP4 格式中…');
-      log('🔄 加载 mux.js 并转封装 TS → MP4 ...');
-      const muxjs = await loadMux();
-      result = await core.remuxTsToMp4(parts, muxjs);
-    } else {
       setIndeterminate('合并分片中…');
       result = core.concatParts(parts, 'video/mp2t', 'ts');
+    } else {
+      setIndeterminate('自动转换 MP4 格式中…');
+      log(`🔄 自动转封装 TS → MP4（共 ${fmtBytes(totalBytes)}，需要一点时间）...`);
+      try {
+        const muxjs = await loadMux();
+        result = await core.remuxTsToMp4(parts, muxjs);
+      } catch (e) {
+        toast(`MP4 转换失败（${e.message}），已改为保存 .ts`, 'err');
+        log(`❌ MP4 转换失败，回退 .ts：${e.message}`, 'err');
+        setIndeterminate('回退：保存原始 .ts…');
+        result = core.concatParts(parts, 'video/mp2t', 'ts');
+      }
     }
 
-    const totalBytes = parts.reduce((a, p) => a + p.byteLength, 0);
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     const fname = resolveFileName(state.baseName, result.ext);
 
@@ -453,13 +460,30 @@ function triggerDownload(blob, fname) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+// mux.js 多 CDN 容错加载（jsdelivr → jsdelivr fastly 线 → unpkg → 国内 npmmirror）
+const MUX_CDNS = [
+  'https://cdn.jsdelivr.net/npm/mux.js@7/dist/mux.min.js',
+  'https://fastly.jsdelivr.net/npm/mux.js@7/dist/mux.min.js',
+  'https://unpkg.com/mux.js@7.0.3/dist/mux.min.js',
+  'https://registry.npmmirror.com/mux.js/7.0.3/files/dist/mux.min.js',
+];
+
 function loadMux() {
   return new Promise((resolve, reject) => {
     if (window.muxjs) return resolve(window.muxjs);
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/mux.js@7/dist/mux.min.js';
-    s.onload = () => resolve(window.muxjs);
-    s.onerror = () => reject(new Error('mux.js 加载失败（无法访问 CDN）'));
-    document.head.appendChild(s);
+    const tryLoad = (i) => {
+      if (i >= MUX_CDNS.length) {
+        return reject(new Error('mux.js 加载失败（尝试了多个 CDN）'));
+      }
+      const s = document.createElement('script');
+      s.src = MUX_CDNS[i];
+      s.onload = () => {
+        if (window.muxjs) resolve(window.muxjs);
+        else tryLoad(i + 1);
+      };
+      s.onerror = () => tryLoad(i + 1);
+      document.head.appendChild(s);
+    };
+    tryLoad(0);
   });
 }

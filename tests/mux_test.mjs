@@ -29,6 +29,12 @@ console.log('ftyp @0-4:', out.subarray(4, 8).toString());
 console.log('moov 存在:', out.includes(Buffer.from('moov')));
 console.log('moof 存在:', out.includes(Buffer.from('moof')));
 console.log('mdat 存在:', out.includes(Buffer.from('mdat')));
-const ok = out.subarray(4, 8).toString() === 'ftyp' && out.includes(Buffer.from('moov')) && out.includes(Buffer.from('mdat'));
-console.log(ok ? '✅ mux.js 重封装有效' : '❌ 输出异常');
+console.log('H.264(avc1) 轨:', out.includes(Buffer.from('avc1')));
+console.log('AAC(mp4a) 轨:', out.includes(Buffer.from('mp4a')));
+const ok = out.subarray(4, 8).toString() === 'ftyp'
+  && out.includes(Buffer.from('moov'))
+  && out.includes(Buffer.from('mdat'))
+  && out.includes(Buffer.from('avc1'))   // 视频轨真实存在
+  && out.includes(Buffer.from('mp4a'));  // 音频轨真实存在
+console.log(ok ? '✅ mux.js 重封装有效（含 H.264+AAC 轨）' : '❌ 输出异常');
 process.exit(ok ? 0 : 1);
